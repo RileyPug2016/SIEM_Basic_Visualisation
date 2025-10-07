@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIEM Interactive Tool (Canvas)</title>
+    <!-- We need this to use Font Awesome icons on the canvas -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --bg-color: #1a1a2e;
+            --primary-color: #0f3460;
+            --secondary-color: #e94560;
+            --font-color: #e0e0e0;
+            --data-packet-color: #53a8b6;
+            --siem-color: #16213e;
+            --alert-color: #ff414d;
+            --icon-color: #8be9fd;
+            --border-radius: 10px;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--font-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        .container {
+            width: 95%;
+            max-width: 1200px;
+            background-color: var(--primary-color);
+            border-radius: var(--border-radius);
+            padding: 25px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            text-align: center;
+        }
+
+        #simulationCanvas {
+            width: 100%;
+            height: 200px;
+            background-color: #102a43;
+            border: 2px solid var(--secondary-color);
+            border-radius: var(--border-radius);
+            margin-bottom: 20px;
+            cursor: pointer;
+        }
+
+        .info-panel {
+            background-color: #102a43;
+            padding: 15px;
+            border-radius: var(--border-radius);
+            min-height: 80px;
+            text-align: left;
+        }
+        
+        .info-panel h3 {
+            margin-top: 0;
+            color: var(--secondary-color);
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        
+        <canvas id="simulationCanvas"></canvas>
+
+        <div class="info-panel" id="infoPanel">
+            <h3 id="info-title">Welcome</h3>
+            <p id="info-text">A SIEM (Security Information and Event Management) system provides a complete view of an organisation's IT security. Click 'Start' to see how it works.</p>
+        </div>
+
+    </div>
+
+    <script>
+        // Wait for the DOM and fonts to load
+        document.addEventListener('DOMContentLoaded', () => {
+            const canvas = document.getElementById('simulationCanvas');
+            const ctx = canvas.getContext('2d');
+
+            const infoTitle = document.getElementById('info-title');
+            const infoText = document.getElementById('info-text');
+
+            // --- State Management ---
+            let animationFrameId;
+            let simulationState = 'idle'; // idle, collecting, analyzing, alerting
+            let analysisRotation = 0;
+            
+            // Arrays to hold animated objects
+            let devices = [];
+            let packets = [];
+            let siemCenter = {};
+            let startButtonProps = {};
+            let resetButtonProps = {};
+
+
+            const infoContent = {
+                collect: { title: "Step 1: Data Collection", text: "The SIEM collects log data and events from a wide range of sources like servers, firewalls, and applications across the IT environment." },
+                analyse: { title: "Step 2: Analysis", text: "It then analyses this massive amount of data in real-time, looking for patterns, anomalies, or suspicious activities that could indicate a threat." },
+                alert: { title: "Step 3: Alerting", text: "When something suspicious is found (e.g., multiple failed logins), it generates an alert for security analysts to investigate immediately." },
+                initial: { title: "Welcome", text: "A SIEM (Security Information and Event Management) system provides a complete view of an organisation's IT security. Click 'Start' to see how it works." }
+            };
+
+            // --- Canvas Drawing Functions ---
+
+            // Function to resize the canvas and recalculate element positions
+            function setupCanvas() {
+                const dpr = window.devicePixelRatio || 1;
+                const rect = canvas.getBoundingClientRect();
+                canvas.width = rect.width * dpr;
+                canvas.height = rect.height * dpr;
+                ctx.scale(dpr, dpr);
+
+                const width = canvas.clientWidth;
+                const height = canvas.clientHeight;
+
+                siemCenter = { x: width / 2, y: height * 0.45, radius: 50 };
+
+                // Define device properties relative to canvas size
+                devices = [
+                    { x: width * 0.15, y: height * 0.25, icon: '\uf233', text: 'Servers' },
+                    { x: width * 0.85, y: height * 0.25, icon: '\uf06d', text: 'Firewalls' },
+                    { x: width * 0.15, y: height * 0.75, icon: '\ue06c', text: 'Antivirus' },
+                    { x: width * 0.85, y: height * 0.75, icon: '\uf2d0', text: 'Applications' },
+                    { x: width * 0.05, y: height * 0.5, icon: '\uf6ff', text: 'Network' },
+                    { x: width * 0.95, y: height * 0.5, icon: '\uf109', text: 'Endpoints' },
+                ];
+                
+                const buttonWidth = 90;
+                const buttonHeight = 35;
+                const buttonY = siemCenter.y + siemCenter.radius + 15; // Position buttons below the circle
+                const buttonGap = 10;
+                
+                startButtonProps = {
+                    x: siemCenter.x - buttonWidth - buttonGap / 2,
+                    y: buttonY,
+                    width: buttonWidth,
+                    height: buttonHeight,
+                    text: 'Start',
+                    disabled: false
+                };
+                
+                resetButtonProps = {
+                    x: siemCenter.x + buttonGap / 2,
+                    y: buttonY,
+                    width: buttonWidth,
+                    height: buttonHeight,
+                    text: 'Reset'
+                };
+            }
+
+            function drawDevices() {
+                devices.forEach(device => {
+                    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--icon-color').trim();
+                    ctx.font = "900 28px 'Font Awesome 6 Free'";
+                    ctx.textAlign = 'center';
+                    ctx.fillText(device.icon, device.x, device.y);
+
+                    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--font-color').trim();
+                    ctx.font = "bold 12px 'Segoe UI'";
+                    ctx.fillText(device.text, device.x, device.y + 20);
+                });
+            }
+            
+            function drawSiem() {
+                // Main circle
+                ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--siem-color').trim();
+                ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--icon-color').trim();
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(siemCenter.x, siemCenter.y, siemCenter.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                // Icon
+                ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--secondary-color').trim();
+                ctx.font = "900 32px 'Font Awesome 6 Free'";
+                ctx.textAlign = 'center';
+                ctx.fillText('\uf5dc', siemCenter.x, siemCenter.y + 5);
+
+                // Text
+                ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--font-color').trim();
+                ctx.font = "bold 14px 'Segoe UI'";
+                ctx.fillText('SIEM', siemCenter.x, siemCenter.y + 28);
+            }
+
+            function drawPackets() {
+                packets.forEach(p => {
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--data-packet-color').trim();
+                    ctx.fill();
+                });
+            }
+
+            function drawAnalysisRing() {
+                ctx.save();
+                ctx.translate(siemCenter.x, siemCenter.y);
+                ctx.rotate(analysisRotation);
+                
+                ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--secondary-color').trim();
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                // Draw a 90-degree arc
+                ctx.arc(0, 0, siemCenter.radius + 8, 0, Math.PI / 2);
+                ctx.stroke();
+                
+                ctx.restore();
+            }
+            
+             function drawButtons() {
+                [startButtonProps, resetButtonProps].forEach(button => {
+                    const isStartButton = button.text === 'Start';
+                    if (isStartButton && button.disabled) {
+                        ctx.fillStyle = '#555';
+                    } else {
+                        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--secondary-color').trim();
+                    }
+                    
+                    ctx.beginPath();
+                    ctx.roundRect(button.x, button.y, button.width, button.height, 5);
+                    ctx.fill();
+
+                    ctx.fillStyle = 'white';
+                    ctx.font = "bold 16px 'Segoe UI'";
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(button.text, button.x + button.width / 2, button.y + button.height / 2);
+                });
+                 ctx.textBaseline = 'alphabetic'; // Reset baseline
+            }
+            
+            function drawAlert() {
+                ctx.fillStyle = 'rgba(255, 65, 77, 0.9)';
+                const boxWidth = 200;
+                const boxHeight = 25;
+                const cornerRadius = 5;
+                
+                ctx.beginPath();
+                ctx.moveTo(siemCenter.x - boxWidth/2 + cornerRadius, siemCenter.y - boxHeight/2);
+                ctx.arcTo(siemCenter.x + boxWidth/2, siemCenter.y - boxHeight/2, siemCenter.x + boxWidth/2, siemCenter.y + boxHeight/2, cornerRadius);
+                ctx.arcTo(siemCenter.x + boxWidth/2, siemCenter.y + boxHeight/2, siemCenter.x - boxWidth/2, siemCenter.y + boxHeight/2, cornerRadius);
+                ctx.arcTo(siemCenter.x - boxWidth/2, siemCenter.y + boxHeight/2, siemCenter.x - boxWidth/2, siemCenter.y - boxHeight/2, cornerRadius);
+                ctx.arcTo(siemCenter.x - boxWidth/2, siemCenter.y - boxHeight/2, siemCenter.x + boxWidth/2, siemCenter.y - boxHeight/2, cornerRadius);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.fillStyle = 'white';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                ctx.font = "900 16px 'Font Awesome 6 Free'";
+                ctx.fillText('\uf071', siemCenter.x - 55, siemCenter.y);
+                
+                ctx.font = "bold 14px 'Segoe UI'";
+                ctx.fillText('Threat Detected!', siemCenter.x + 15, siemCenter.y);
+                
+                ctx.textBaseline = 'alphabetic'; // Reset for other drawings
+            }
+
+            // --- Animation & Update Logic ---
+
+            function update() {
+                // Update packet positions
+                packets.forEach((p, index) => {
+                    p.progress += p.speed;
+                    if (p.progress >= 1) {
+                        packets.splice(index, 1); // Remove packet
+                    } else {
+                        // Linear interpolation
+                        p.x = p.startX + (p.endX - p.startX) * p.progress;
+                        p.y = p.startY + (p.endY - p.startY) * p.progress;
+                    }
+                });
+                
+                // Update analysis animation rotation
+                if(simulationState === 'analyzing') {
+                    analysisRotation += 0.05;
+                }
+            }
+            
+            function gameLoop() {
+                update(); // Update state
+                
+                // Clear canvas for next frame
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                
+                // Draw everything
+                drawDevices();
+                drawSiem();
+                drawPackets();
+                drawButtons();
+
+
+                if (simulationState === 'analyzing') {
+                    drawAnalysisRing();
+                } else if (simulationState === 'alerting') {
+                    drawAlert();
+                }
+
+                animationFrameId = requestAnimationFrame(gameLoop);
+            }
+            
+            // --- Control Functions ---
+            
+            function startDataCollection() {
+                updateInfoPanel('collect');
+                simulationState = 'collecting';
+
+                devices.forEach((device, index) => {
+                    // Create a burst of packets from each device
+                    for (let i = 0; i < 3; i++) {
+                        setTimeout(() => {
+                            packets.push({
+                                startX: device.x,
+                                startY: device.y,
+                                endX: siemCenter.x,
+                                endY: siemCenter.y,
+                                x: device.x,
+                                y: device.y,
+                                radius: 4,
+                                progress: 0,
+                                speed: 0.01 + Math.random() * 0.005
+                            });
+                        }, (index * 200) + (i * 300));
+                    }
+                });
+            }
+            
+            function startAnalysis() {
+                 updateInfoPanel('analyse');
+                 simulationState = 'analyzing';
+            }
+
+            function generateAlert() {
+                updateInfoPanel('alert');
+                simulationState = 'alerting';
+            }
+            
+            function startSimulation() {
+                if (simulationState !== 'idle') return;
+                
+                startButtonProps.disabled = true;
+                simulationState = 'starting'; // temp state to prevent re-clicks
+
+                startDataCollection();
+                setTimeout(startAnalysis, 3000);
+                setTimeout(generateAlert, 6000);
+            }
+
+            function resetSimulation() {
+                startButtonProps.disabled = false;
+                simulationState = 'idle';
+                packets = [];
+                updateInfoPanel('initial');
+            }
+
+            function updateInfoPanel(stage) {
+                infoTitle.textContent = infoContent[stage].title;
+                infoText.textContent = infoContent[stage].text;
+            }
+
+            // --- Initialisation ---
+            canvas.addEventListener('click', (event) => {
+                const rect = canvas.getBoundingClientRect();
+                const x = event.clientX - rect.left;
+                const y = event.clientY - rect.top;
+
+                // Check start button
+                if (!startButtonProps.disabled && x >= startButtonProps.x && x <= startButtonProps.x + startButtonProps.width &&
+                    y >= startButtonProps.y && y <= startButtonProps.y + startButtonProps.height) {
+                    startSimulation();
+                }
+
+                // Check reset button
+                if (x >= resetButtonProps.x && x <= resetButtonProps.x + resetButtonProps.width &&
+                    y >= resetButtonProps.y && y <= resetButtonProps.y + resetButtonProps.height) {
+                    resetSimulation();
+                }
+            });
+
+            window.addEventListener('resize', setupCanvas);
+
+            setupCanvas(); // Initial setup
+            // This is a small fix to ensure FontAwesome has loaded before the first draw.
+            // Using document.fonts.ready is a more robust solution.
+            document.fonts.ready.then(() => {
+                gameLoop(); // Start the animation loop
+            });
+        });
+    </script>
+</body>
+</html>
+
+
